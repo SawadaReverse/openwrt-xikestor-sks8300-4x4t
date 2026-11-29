@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "rtl930x.dtsi"
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "xikestor,sks8300-4x4t", "realtek,rtl9303-soc";
+	model = "XikeStor SKS8300-4X4T";
+
+	aliases {
+		label-mac-device = &ethernet0;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x10000000>,
+		      <0x20000000 0x10000000>;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+
+	led_set {
+		compatible = "realtek,rtl9300-leds";
+		active-low;
+
+		led_set0 = <(RTL93XX_LED_SET_10G | RTL93XX_LED_SET_LINK |
+			     RTL93XX_LED_SET_ACT)
+			    (RTL93XX_LED_SET_10M | RTL93XX_LED_SET_100M |
+			     RTL93XX_LED_SET_1G | RTL93XX_LED_SET_2P5G |
+			     RTL93XX_LED_SET_5G | RTL93XX_LED_SET_LINK |
+			     RTL93XX_LED_SET_ACT)>;
+	};
+
+	/*
+	 * TX_DISABLE of SFP 1-4 is on SoC GPIO 20-23. No MOD-DEF0 or LOS lines
+	 * were found (the stock firmware also detects modules via I2C only).
+	 */
+	sfp0: sfp-p1 {
+		compatible = "sff,sfp";
+		i2c-bus = <&i2c0>;
+		tx-disable-gpios = <&gpio0 20 GPIO_ACTIVE_HIGH>;
+		maximum-power-milliwatt = <1500>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	sfp1: sfp-p2 {
+		compatible = "sff,sfp";
+		i2c-bus = <&i2c1>;
+		tx-disable-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>;
+		maximum-power-milliwatt = <1500>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	sfp2: sfp-p3 {
+		compatible = "sff,sfp";
+		i2c-bus = <&i2c2>;
+		tx-disable-gpios = <&gpio0 22 GPIO_ACTIVE_HIGH>;
+		maximum-power-milliwatt = <1500>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	sfp3: sfp-p4 {
+		compatible = "sff,sfp";
+		i2c-bus = <&i2c3>;
+		tx-disable-gpios = <&gpio0 23 GPIO_ACTIVE_HIGH>;
+		maximum-power-milliwatt = <1500>;
+		#thermal-sensor-cells = <0>;
+	};
+
+
+
+
+
+};
+
+&i2c_mst1 {
+	status = "okay";
+
+	i2c0: i2c@0 {
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		temperature_sensor: temperature-sensor@4c {
+			compatible = "national,lm75";
+			reg = <0x4c>;
+			#thermal-sensor-cells = <0>;
+		};
+
+		fan-controller@6a {
+			compatible = "sensylink,ctf2302";
+			reg = <0x6a>;
+		};
+	};
+	i2c1: i2c@1 {
+		reg = <1>;
+	};
+	i2c2: i2c@2 {
+		reg = <2>;
+	};
+	i2c3: i2c@3 {
+		reg = <3>;
+	};
+};
+
+&spi0 {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* stock is LOADER */
+			partition@0 {
+				label = "u-boot";
+				reg = <0x0 0x140000>;
+				read-only;
+			};
+
+			/* stock is BDINFO */
+			partition@140000 {
+				label = "u-boot-env";
+				reg = <0x140000 0x10000>;
+			};
+
+			/* stock is SYSINFO */
+			partition@150000 {
+				label = "u-boot-env2";
+				reg = <0x150000 0x10000>;
+			};
+
+			/* stock is JFFS2_CFG */
+			partition@160000 {
+				label = "jffs";
+				reg = <0x160000 0xa0000>;
+			};
+
+			/* stock is JFFS2_LOG */
+			partition@200000 {
+				label = "jffs2";
+				reg = <0x200000 0x400000>;
+			};
+
+			/* stock is RUNTIME1 */
+			partition@600000 {
+				compatible = "openwrt,uimage", "denx,uimage";
+				label = "firmware";
+				reg = <0x600000 0xd00000>;
+				openwrt,ih-magic = <0x93000000>;
+				openwrt,offset = <0x10>;
+			};
+
+			/* stock is RUNTIME2 (empty on the unit examined) */
+			partition@1300000 {
+				label = "runtime2";
+				reg = <0x1300000 0xd00000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&mdio_bus0 {
+	PHY_C45(24, 0)
+	PHY_C45(25, 1)
+	PHY_C45(26, 2)
+	PHY_C45(27, 3)
+};
+
+&switch0 {
+	ethernet-ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+
+		SWITCH_PORT_SFP(0, 1, 2, 0, 0)
+		SWITCH_PORT_SFP(8, 2, 3, 0, 1)
+		SWITCH_PORT_SFP(16, 3, 4, 0, 2)
+		SWITCH_PORT_SFP(20, 4, 5, 0, 3)
+
+		SWITCH_PORT_SDS(24, 5, 6, 0, usxgmii)
+		SWITCH_PORT_SDS(25, 6, 7, 0, usxgmii)
+		SWITCH_PORT_SDS(26, 7, 8, 0, usxgmii)
+		SWITCH_PORT_SDS(27, 8, 9, 0, usxgmii)
+
+		port@28 {
+			ethernet = <&ethernet0>;
+			reg = <28>;
+			phy-mode = "internal";
+			fixed-link {
+				speed = <1000>;
+				full-duplex;
+			};
+		};
+	};
+};

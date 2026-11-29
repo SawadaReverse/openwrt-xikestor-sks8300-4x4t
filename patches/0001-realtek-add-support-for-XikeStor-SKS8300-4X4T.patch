@@ -1,0 +1,362 @@
+From dbfa2ab8a43937547539ebcf6acc7c5bae569955 Mon Sep 17 00:00:00 2001
+From: Sawada <sawada@localhost>
+Date: Sun, 29 Nov 2026 07:11:20 +0000
+Subject: [PATCH] realtek: add support for XikeStor SKS8300-4X4T
+
+XikeStor SKS8300-4X4T is an 8-port 10G L3 managed switch based on the
+RTL9303, with 4x SFP+ and 4x 10GBASE-T (RTL8261BE) ports.
+
+Specifications:
+
+- SoC                : Realtek RTL9303 (800 MHz)
+- RAM                : DDR3 512 MiB
+- Flash              : SPI-NOR 32 MiB (GigaDevice)
+- Ethernet           : 4x 1G/2.5G/5G/10G Base-T RJ45 (RTL8261BE, MDIO bus 0,
+                       addr 0-3, SerDes 6-9, front ports 5-8)
+                       4x SFP+ (SerDes 2-5, front ports 1-4)
+- SFP I2C            : SoC I2C master SDA0-SDA3 (port 1-4)
+- SFP TX_DISABLE     : SoC GPIO 20-23 (port 1-4, active high)
+- Keys (GPIO)        : 1x reset (GPIO 1, active low)
+- LEDs               : per port, green = 10G, amber = 10M-5G
+- UART               : "Console" RJ-45 on the front panel, 115200 8N1
+- Temperature sensor : LM75 compatible at I2C SDA0 0x4c
+- Fan controller     : SensyLink CTF2302 at I2C SDA0 0x6a
+- Stock U-Boot       : 2011.12.(3.6_CURRENT), boardmodel RTL9303_4XGE_4x8261BE
+
+Flash layout (identical to SKS8300-12X V2):
+
+  LOADER    0x000000 0x140000
+  BDINFO    0x140000 0x010000  (U-Boot env)
+  SYSINFO   0x150000 0x010000
+  JFFS2_CFG 0x160000 0x0a0000
+  JFFS2_LOG 0x200000 0x400000
+  RUNTIME1  0x600000 0xd00000  (16 byte header + uImage, ih_magic 0x93000000)
+  RUNTIME2  0x1300000 0xd00000 (empty on the unit examined)
+
+Known limitations:
+
+- The SFP cages have no MOD-DEF0/LOS GPIOs (no RTL8231); module insertion
+  is only noticed by polling the EEPROM. The stock firmware does the same.
+- The U-Boot environment only holds the placeholder MAC 00:e0:4c:00:00:00.
+  Like the SKS8300-12X V2, a random MAC is used unless "ethaddr" is set.
+  The unit's real MAC is stored by the stock firmware in the file
+  "factoryData" (offset 0x80, zlib-compressed JFFS2 node) on JFFS2_LOG.
+- The fan controller needs the ctf230x hwmon driver (openwrt PR #26852).
+- U-Boot must run "rtk network on" before booting (see step 9).
+
+Booting the initramfs image (tested):
+
+ 1. Prepare a TFTP server and connect to the serial console.
+ 2. Connect one of the RJ45 ports to the TFTP server's network.
+ 3. Power on and press Esc to stop autoboot.
+ 4. Set the addresses (do not saveenv; the default ipaddr is 192.168.1.1):
+       > setenv ipaddr <ip>
+       > setenv serverip <ip>
+ 5. Enable the network:
+       > rtk network on
+ 6. Download and boot the initramfs image:
+       > tftpboot 0x83000000 <initramfs image>
+       > bootm 0x83000000
+ 7. Back up all mtd partitions before writing anything.
+
+Installation to flash (tested from U-Boot):
+
+ 8. Load the sysupgrade image and write it to RUNTIME1:
+       > tftpboot 0x81000000 <sysupgrade image>
+       > sf probe 0
+       > sf erase 0x600000 0xd00000
+       > sf write 0x81000000 0x600000 <image size>
+    Keep load addresses below 0x84000000; U-Boot relocates itself just
+    below that and hangs if overwritten.
+ 9. Make U-Boot initialise the switch before booting:
+       > setenv bootcmd 'rtk network on; boota'
+       > saveenv
+    Without this, a cold-booted OpenWrt cannot reboot (it hangs after
+    "Restarting system") and the fan controller is left unconfigured.
+    The stock "boota" accepts the OpenWrt image with an all-zero 16 byte
+    header.
+
+Installation from a running OpenWrt (tested): sysupgrade works as usual.
+
+Reverting to stock (tested):
+
+ - In U-Boot, load the RUNTIME1 backup taken in step 7 to 0x81000000 and
+   write it back with "sf erase 0x600000 0xd00000" and
+   "sf write 0x81000000 0x600000 0xd00000".
+ - Restore "bootcmd=boota" (or write back the BDINFO backup to 0x140000).
+
+Signed-off-by: <name> <email>
+---
+ .../realtek/base-files/etc/board.d/02_network |   1 +
+ .../dts/rtl9303_xikestor_sks8300-4x4t.dts     | 216 ++++++++++++++++++
+ target/linux/realtek/image/rtl930x.mk         |  19 ++
+ 3 files changed, 236 insertions(+)
+ create mode 100644 target/linux/realtek/dts/rtl9303_xikestor_sks8300-4x4t.dts
+
+diff --git a/target/linux/realtek/base-files/etc/board.d/02_network b/target/linux/realtek/base-files/etc/board.d/02_network
+index 735babe447..38c3ba71bd 100644
+--- a/target/linux/realtek/base-files/etc/board.d/02_network
++++ b/target/linux/realtek/base-files/etc/board.d/02_network
+@@ -276,6 +276,7 @@ realtek_setup_macs()
+ 	hasivo,s600wp-5gt-2s-plus|\
+ 	mokerlink,10gt080m|\
+ 	tplink,tl-st1008f-v2|\
++	xikestor,sks8300-4x4t|\
+ 	xikestor,sks8300-12x-v2|\
+ 	zyxel,xgs1010-12-a1|\
+ 	zyxel,xgs1010-12-b1)
+diff --git a/target/linux/realtek/dts/rtl9303_xikestor_sks8300-4x4t.dts b/target/linux/realtek/dts/rtl9303_xikestor_sks8300-4x4t.dts
+new file mode 100644
+index 0000000000..88dbf96695
+--- /dev/null
++++ b/target/linux/realtek/dts/rtl9303_xikestor_sks8300-4x4t.dts
+@@ -0,0 +1,216 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include "rtl930x.dtsi"
++
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	compatible = "xikestor,sks8300-4x4t", "realtek,rtl9303-soc";
++	model = "XikeStor SKS8300-4X4T";
++
++	aliases {
++		label-mac-device = &ethernet0;
++	};
++
++	memory@0 {
++		device_type = "memory";
++		reg = <0x00000000 0x10000000>,
++		      <0x20000000 0x10000000>;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	keys {
++		compatible = "gpio-keys";
++
++		button-reset {
++			label = "reset";
++			gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_RESTART>;
++		};
++	};
++
++	led_set {
++		compatible = "realtek,rtl9300-leds";
++		active-low;
++
++		led_set0 = <(RTL93XX_LED_SET_10G | RTL93XX_LED_SET_LINK |
++			     RTL93XX_LED_SET_ACT)
++			    (RTL93XX_LED_SET_10M | RTL93XX_LED_SET_100M |
++			     RTL93XX_LED_SET_1G | RTL93XX_LED_SET_2P5G |
++			     RTL93XX_LED_SET_5G | RTL93XX_LED_SET_LINK |
++			     RTL93XX_LED_SET_ACT)>;
++	};
++
++	/*
++	 * TX_DISABLE of SFP 1-4 is on SoC GPIO 20-23. No MOD-DEF0 or LOS lines
++	 * were found (the stock firmware also detects modules via I2C only).
++	 */
++	sfp0: sfp-p1 {
++		compatible = "sff,sfp";
++		i2c-bus = <&i2c0>;
++		tx-disable-gpios = <&gpio0 20 GPIO_ACTIVE_HIGH>;
++		maximum-power-milliwatt = <1500>;
++		#thermal-sensor-cells = <0>;
++	};
++
++	sfp1: sfp-p2 {
++		compatible = "sff,sfp";
++		i2c-bus = <&i2c1>;
++		tx-disable-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>;
++		maximum-power-milliwatt = <1500>;
++		#thermal-sensor-cells = <0>;
++	};
++
++	sfp2: sfp-p3 {
++		compatible = "sff,sfp";
++		i2c-bus = <&i2c2>;
++		tx-disable-gpios = <&gpio0 22 GPIO_ACTIVE_HIGH>;
++		maximum-power-milliwatt = <1500>;
++		#thermal-sensor-cells = <0>;
++	};
++
++	sfp3: sfp-p4 {
++		compatible = "sff,sfp";
++		i2c-bus = <&i2c3>;
++		tx-disable-gpios = <&gpio0 23 GPIO_ACTIVE_HIGH>;
++		maximum-power-milliwatt = <1500>;
++		#thermal-sensor-cells = <0>;
++	};
++
++
++
++
++
++};
++
++&i2c_mst1 {
++	status = "okay";
++
++	i2c0: i2c@0 {
++		reg = <0>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		temperature_sensor: temperature-sensor@4c {
++			compatible = "national,lm75";
++			reg = <0x4c>;
++			#thermal-sensor-cells = <0>;
++		};
++
++		fan-controller@6a {
++			compatible = "sensylink,ctf2302";
++			reg = <0x6a>;
++		};
++	};
++	i2c1: i2c@1 {
++		reg = <1>;
++	};
++	i2c2: i2c@2 {
++		reg = <2>;
++	};
++	i2c3: i2c@3 {
++		reg = <3>;
++	};
++};
++
++&spi0 {
++	status = "okay";
++
++	flash@0 {
++		compatible = "jedec,spi-nor";
++		reg = <0>;
++		spi-max-frequency = <10000000>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			/* stock is LOADER */
++			partition@0 {
++				label = "u-boot";
++				reg = <0x0 0x140000>;
++				read-only;
++			};
++
++			/* stock is BDINFO */
++			partition@140000 {
++				label = "u-boot-env";
++				reg = <0x140000 0x10000>;
++			};
++
++			/* stock is SYSINFO */
++			partition@150000 {
++				label = "u-boot-env2";
++				reg = <0x150000 0x10000>;
++			};
++
++			/* stock is JFFS2_CFG */
++			partition@160000 {
++				label = "jffs";
++				reg = <0x160000 0xa0000>;
++			};
++
++			/* stock is JFFS2_LOG */
++			partition@200000 {
++				label = "jffs2";
++				reg = <0x200000 0x400000>;
++			};
++
++			/* stock is RUNTIME1 */
++			partition@600000 {
++				compatible = "openwrt,uimage", "denx,uimage";
++				label = "firmware";
++				reg = <0x600000 0xd00000>;
++				openwrt,ih-magic = <0x93000000>;
++				openwrt,offset = <0x10>;
++			};
++
++			/* stock is RUNTIME2 (empty on the unit examined) */
++			partition@1300000 {
++				label = "runtime2";
++				reg = <0x1300000 0xd00000>;
++				read-only;
++			};
++		};
++	};
++};
++
++&mdio_bus0 {
++	PHY_C45(24, 0)
++	PHY_C45(25, 1)
++	PHY_C45(26, 2)
++	PHY_C45(27, 3)
++};
++
++&switch0 {
++	ethernet-ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++
++		SWITCH_PORT_SFP(0, 1, 2, 0, 0)
++		SWITCH_PORT_SFP(8, 2, 3, 0, 1)
++		SWITCH_PORT_SFP(16, 3, 4, 0, 2)
++		SWITCH_PORT_SFP(20, 4, 5, 0, 3)
++
++		SWITCH_PORT_SDS(24, 5, 6, 0, usxgmii)
++		SWITCH_PORT_SDS(25, 6, 7, 0, usxgmii)
++		SWITCH_PORT_SDS(26, 7, 8, 0, usxgmii)
++		SWITCH_PORT_SDS(27, 8, 9, 0, usxgmii)
++
++		port@28 {
++			ethernet = <&ethernet0>;
++			reg = <28>;
++			phy-mode = "internal";
++			fixed-link {
++				speed = <1000>;
++				full-duplex;
++			};
++		};
++	};
++};
+diff --git a/target/linux/realtek/image/rtl930x.mk b/target/linux/realtek/image/rtl930x.mk
+index ef518813f3..7988c125b4 100644
+--- a/target/linux/realtek/image/rtl930x.mk
++++ b/target/linux/realtek/image/rtl930x.mk
+@@ -432,6 +432,25 @@ define Device/xikestor_sks7300-4x4t
+ endef
+ TARGET_DEVICES += xikestor_sks7300-4x4t
+ 
++define Device/xikestor_sks8300-4x4t
++  SOC := rtl9303
++  UIMAGE_MAGIC := 0x93000000
++  DEVICE_VENDOR := XikeStor
++  DEVICE_MODEL := SKS8300-4X4T
++  DEVICE_PACKAGES := kmod-hwmon-ctf230x kmod-hwmon-lm75 rtl826x-firmware
++  IMAGE_SIZE := 13312k
++  $(Device/kernel-lzma)
++  IMAGE/sysupgrade.bin := \
++    pad-extra 16 | \
++    append-kernel | \
++    pad-to 64k | \
++    append-rootfs | \
++    pad-rootfs | \
++    check-size | \
++    append-metadata
++endef
++TARGET_DEVICES += xikestor_sks8300-4x4t
++
+ define Device/xikestor_sks8300-8t
+   SOC := rtl9303
+   UIMAGE_MAGIC := 0x93000000
+-- 
+2.47.3
+
