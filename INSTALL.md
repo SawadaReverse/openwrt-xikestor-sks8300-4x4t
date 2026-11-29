@@ -24,7 +24,7 @@ U-Boot console.
 Keep every load address below **0x84000000**; U-Boot lives just below it and
 hangs if it is overwritten.
 
-The prebuilt images come up as **192.168.10.12/24** (the address printed on
+The images on the Releases page come up as **192.168.10.12/24** (the address printed on
 the label) with no DHCP/DNS server (the realtek target ships without dnsmasq;
 `apk add dnsmasq` if you need one). An image built from plain OpenWrt sources
 uses 192.168.1.1 instead.

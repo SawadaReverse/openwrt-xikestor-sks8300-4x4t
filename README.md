@@ -27,7 +27,7 @@ Not tested: 2.5G/5G/10G copper links, 10G SFP+ optics.
 | `tools/get-stock-mac.py` | Extract the unit's factory MAC from a dump of the stock JFFS2_LOG partition |
 | `docs/notes.md` | Hardware notes and findings from the stock firmware |
 
-Prebuilt images (OpenWrt main `9f5cd5e03c` + PR #26852 + this patch) come up as **192.168.10.12/24** (the address on the label) instead of OpenWrt's usual 192.168.1.1; that default is not part of the patch.
+Prebuilt images are attached to the GitHub Releases (OpenWrt main `9f5cd5e03c` + PR #26852 + this patch, with SHA256SUMS). They come up as **192.168.10.12/24** (the address on the label) instead of OpenWrt's usual 192.168.1.1; that default is not part of the patch.
 
 ## Building
 
