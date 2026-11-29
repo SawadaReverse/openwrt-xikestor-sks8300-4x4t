@@ -1,0 +1,101 @@
+From 1bd85701b7f1f56731c2c96bab3ae0ac2b5ecd66 Mon Sep 17 00:00:00 2001
+From: SawadaReverse <SawadaReverse@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 18:01:12 +0000
+Subject: [PATCH 2/2] realtek: ctf230x: use the stock init sequence on
+ SKS8300-4X4T
+
+The SKS8300-4X4T stock firmware (R0003) programs the CTF2302 differently
+from the SKS8310-8X (V1.04): curve 0x1e05, cfg 0x3210, config 0x0006 and
+the undocumented registers 0x4c/0x4d. Use that sequence on this board and
+keep the existing defaults everywhere else.
+---
+ ...f230x-add-sks8300-4x4t-init-sequence.patch | 77 +++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+ create mode 100644 target/linux/realtek/patches-6.18/815-hwmon-ctf230x-add-sks8300-4x4t-init-sequence.patch
+
+diff --git a/target/linux/realtek/patches-6.18/815-hwmon-ctf230x-add-sks8300-4x4t-init-sequence.patch b/target/linux/realtek/patches-6.18/815-hwmon-ctf230x-add-sks8300-4x4t-init-sequence.patch
+new file mode 100644
+index 0000000000..e0eb43e88e
+--- /dev/null
++++ b/target/linux/realtek/patches-6.18/815-hwmon-ctf230x-add-sks8300-4x4t-init-sequence.patch
+@@ -0,0 +1,77 @@
++From: SawadaReverse <SawadaReverse@users.noreply.github.com>
++Subject: hwmon: ctf230x: use the stock init sequence on XikeStor SKS8300-4X4T
++
++The SKS8300-4X4T stock firmware (R0003) programs the CTF2302 with a
++different sequence than the SKS8310-8X (V1.04): curve 0x1e05, cfg 0x3210,
++config 0x0006 and the undocumented registers 0x4c/0x4d. Use it on that
++board and keep the existing defaults everywhere else.
++
++---
++--- a/drivers/hwmon/ctf230x.c	2026-11-29 17:29:00.611043858 +0000
+++++ b/drivers/hwmon/ctf230x.c	2026-11-29 17:29:00.621075273 +0000
++@@ -12,6 +12,7 @@
++ #include <linux/i2c.h>
++ #include <linux/mod_devicetable.h>
++ #include <linux/module.h>
+++#include <linux/of.h>
++ #include <linux/types.h>
++ 
++ /* 16-bit big-endian registers */
++@@ -244,22 +245,45 @@
++ 	.info = ctf230x_info,
++ };
++ 
+++struct ctf230x_reg_val {
+++	u8 reg;
+++	u16 val;
+++};
+++
+++static const struct ctf230x_reg_val ctf230x_init_default[] = {
+++	{ CTF230X_REG_FAN_CFG, CTF230X_FAN_CFG_DEFAULT },
+++	{ CTF230X_REG_FAN_CURVE, CTF230X_FAN_CURVE_DEFAULT },
+++	{ CTF230X_REG_PWM, CTF230X_PWM_DEFAULT },
+++	{ CTF230X_REG_CONFIG, CTF230X_CONFIG_DEFAULT },
+++	{ CTF230X_REG_FAN_MODE, CTF230X_FAN_MODE_AUTO },
+++};
+++
+++/*
+++ * XikeStor SKS8300-4X4T: sequence written by the stock firmware (R0003,
+++ * rtk_ctf2302_fan_speed_control_init in smdkm.ko). 0x4c/0x4d are not
+++ * documented; the values are copied as-is. The PWM register is left alone.
+++ */
+++static const struct ctf230x_reg_val ctf230x_init_sks8300_4x4t[] = {
+++	{ CTF230X_REG_FAN_MODE, CTF230X_FAN_MODE_AUTO },
+++	{ CTF230X_REG_FAN_CURVE, 0x1e05 },
+++	{ 0x4c, 0x8855 },
+++	{ 0x4d, 0x0011 },
+++	{ CTF230X_REG_FAN_CFG, 0x3210 },
+++	{ CTF230X_REG_CONFIG, 0x0006 },
+++};
+++
++ static int ctf230x_init_client(struct i2c_client *client)
++ {
++-	static const struct {
++-		u8 reg;
++-		u16 val;
++-	} regs[] = {
++-		{ CTF230X_REG_FAN_CFG, CTF230X_FAN_CFG_DEFAULT },
++-		{ CTF230X_REG_FAN_CURVE, CTF230X_FAN_CURVE_DEFAULT },
++-		{ CTF230X_REG_PWM, CTF230X_PWM_DEFAULT },
++-		{ CTF230X_REG_CONFIG, CTF230X_CONFIG_DEFAULT },
++-		{ CTF230X_REG_FAN_MODE, CTF230X_FAN_MODE_AUTO },
++-	};
++-	unsigned int i;
+++	const struct ctf230x_reg_val *regs = ctf230x_init_default;
+++	unsigned int i, n = ARRAY_SIZE(ctf230x_init_default);
++ 	int ret;
++ 
++-	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+++	if (of_machine_is_compatible("xikestor,sks8300-4x4t")) {
+++		regs = ctf230x_init_sks8300_4x4t;
+++		n = ARRAY_SIZE(ctf230x_init_sks8300_4x4t);
+++	}
+++
+++	for (i = 0; i < n; i++) {
++ 		ret = i2c_smbus_write_word_swapped(client, regs[i].reg,
++ 						   regs[i].val);
++ 		if (ret)
+-- 
+2.47.3
+

@@ -32,15 +32,32 @@ Same layout as the SKS8300-12X V2.
 - For this model it configures SoC GPIO 20-23 as outputs, low (SFP TX enabled).
   Verified on hardware: driving each line high resets the PHY inside the
   matching copper SFP module (ports 1-4 in order).
-- Module presence: the stock firmware also just tries to read the EEPROM.
+- Module presence: the stock firmware also just tries to read the EEPROM
+  (`smdSDKPortSfpExist` -> `rtk_port_sfp_read`). Its only GPIO reads are for the
+  reset button; nothing reads a MOD-DEF0 or LOS signal. Whether such signals are
+  wired to one of the unused SoC GPIOs (0, 2-19) has not been tested.
 - Temperature sensor at 0x4c (LM75 defaults: Thyst 75 C, Tos 80 C).
 - Fan (CTF2302 at 0x6a): this firmware writes
   `0x11=0x5555, 0x48=0x1e05, 0x4c=0x8855, 0x4d=0x0011, 0x4e=0x3210, 0x10=0x0006`.
   The public V1.04.Bxx firmware for SKS8310-8X/8T/12E2T2X uses a different code
   path with `0x4e=0x0000, 0x48=0x1e04, 0x40=0x006e, 0x10=0x0004`
-  (the values used by PR #26852).
+  (the values used by PR #26852). `patches/0003` makes the driver use the
+  R0003 sequence on this board; the fan runs at about 2970 rpm in automatic
+  mode with it.
 - Factory MAC: file `factoryData` (offset 0x80) inside the JFFS2_LOG partition
   (zlib-compressed JFFS2 node). See `tools/get-stock-mac.py`.
+
+## Stock JFFS2_LOG looks empty in OpenWrt
+
+The stock firmware writes this partition with **4 KiB** erase blocks (there is a
+clean marker every 4 KiB). OpenWrt's SPI-NOR has 64 KiB erase blocks. When the
+kernel finds a clean marker followed by empty flash at the start of a 64 KiB
+block, it treats the whole block as free and skips it. The stock files live at
+0x3fe000 (inside the last 64 KiB block), so a mount shows an empty directory.
+The nodes themselves are valid (CRCs check out).
+
+Consequence: never mount it read-write in OpenWrt; the kernel may write over the
+"free" block and destroy the factory MAC. Read it raw (`/dev/mtd4`) instead.
 
 ## Why `rtk network on` is needed
 
@@ -48,6 +65,9 @@ Same layout as the SKS8300-12X V2.
 - The fan stays at 0 rpm in automatic mode even with the CTF2302 driver loaded.
   Full speed (`0x11=0xffff`) works. All CTF2302 configuration registers
   (0x06-0x7f) are identical with and without `rtk network on`; only the
-  temperature inputs 0x03/0x04 differ (about 0.5 C before, about 28 C after).
-  So the automatic curve sees "cold" until the switch is initialised. The
-  source of those two inputs is not known (PHY or SoC diode is likely).
+  readings 0x03/0x04 differed (about 0.5 C before, about 28 C after).
+- Correction: 0x03/0x04 are not the input of the fan curve. With config
+  `0x10=0x0006` (stock value for this model) they read about 0.5 C while the
+  fan runs normally; with `0x10=0x0004` they read about 28 C. Writes to 0x03 do
+  not stick. Why the fan stays off after a cold boot without `rtk network on`
+  is therefore not known; setting `bootcmd` avoids it.

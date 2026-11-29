@@ -12,7 +12,8 @@ Status: working on one unit (HW V1.0, stock firmware R0003). Not merged upstream
   (no MOD-DEF0/LOS lines; presence is polled over I2C, like the stock firmware)
 - Port LEDs (green = 10G, amber = 10M-5G), reset button (GPIO 1)
 - LM75-compatible temperature sensor (SDA0 0x4c), SensyLink CTF2302 fan
-  controller (SDA0 0x6a, needs the driver from openwrt PR #26852)
+  controller (SDA0 0x6a; driver from openwrt PR #26852, included here, set up
+  with the same register values as the stock firmware of this model)
 - `reboot`, `sysupgrade`, flashing from U-Boot, reverting to stock
 
 Not tested: 2.5G/5G/10G copper links, 10G SFP+ optics.
@@ -22,19 +23,20 @@ Not tested: 2.5G/5G/10G copper links, 10G SFP+ optics.
 | Path | What |
 | --- | --- |
 | `patches/0001-realtek-add-support-for-XikeStor-SKS8300-4X4T.patch` | The device support patch against OpenWrt main `9f5cd5e03c` (dts, image definition, MAC handling in `02_network`) |
+| `patches/0002-realtek-add-SensyLink-CTF230x-hwmon-driver.patch` | The CTF230x fan controller driver from openwrt PR #26852 by René Ammerlaan, imported unchanged |
+| `patches/0003-realtek-ctf230x-use-the-stock-init-sequence-on-SKS8300-4X4T.patch` | Makes the driver program the fan controller like the stock firmware of this model (other boards unchanged) |
 | `dts/rtl9303_xikestor_sks8300-4x4t.dts` | The dts from the patch |
 | `INSTALL.md` | Installation, backup, MAC address, reverting to stock |
 | `tools/get-stock-mac.py` | Extract the unit's factory MAC from a dump of the stock JFFS2_LOG partition |
 | `docs/notes.md` | Hardware notes and findings from the stock firmware |
 
-Prebuilt images are attached to the GitHub Releases (OpenWrt main `9f5cd5e03c` + PR #26852 + this patch, with SHA256SUMS). They come up as **192.168.10.12/24** (the address on the label) instead of OpenWrt's usual 192.168.1.1; that default is not part of the patch.
+Prebuilt images are attached to the GitHub Releases (OpenWrt main `9f5cd5e03c` + the patches in `patches/`, with SHA256SUMS). They come up as **192.168.10.12/24** (the address on the label) instead of OpenWrt's usual 192.168.1.1; that default is not part of the patch.
 
 ## Building
 
 1. Check out OpenWrt main at `9f5cd5e03c` (newer may work).
-2. Apply openwrt PR #26852 (CTF230x hwmon driver, by ren-e).
-3. `git am patches/0001-*.patch`
-4. `make menuconfig` → Target `realtek` / `rtl930x` / `XikeStor SKS8300-4X4T`, then `make`.
+2. `git am patches/*.patch` (0001, 0002, 0003 in this order).
+3. `make menuconfig` → Target `realtek` / `rtl930x` / `XikeStor SKS8300-4X4T`, then `make`.
 
 ## Important
 

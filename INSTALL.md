@@ -77,9 +77,9 @@ to 0x140000). Tested.
 
 ## Known limitations
 
-- SFP: no MOD-DEF0/LOS lines (presence is polled over I2C, as the stock
-  firmware does). TX_DISABLE works (GPIO 20-23).
-- Fan: driver from PR #26852, which currently writes SKS8310-8X defaults. The
-  stock firmware writes 0x48=0x1e05, 0x4c=0x8855, 0x4d=0x0011, 0x4e=0x3210,
-  0x10=0x0006 on this model (see docs/notes.md).
+- SFP: no MOD-DEF0/LOS signals are used (presence is polled over I2C, as the
+  stock firmware does). TX_DISABLE works (GPIO 20-23).
+- Do not mount the stock JFFS2_LOG partition (`jffs2`, mtd4) read-write. It
+  holds the factory MAC and uses 4 KiB erase blocks; OpenWrt sees 64 KiB blocks,
+  thinks the partition is empty and could overwrite it (see docs/notes.md).
 - Not tested: 2.5G/5G/10G copper links, 10G SFP+ modules.
