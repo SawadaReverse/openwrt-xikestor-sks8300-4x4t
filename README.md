@@ -47,5 +47,7 @@ Prebuilt images are attached to the GitHub Releases (OpenWrt main `9f5cd5e03c` +
 
 ## License
 
-The patch and the OpenWrt images are GPL-2.0, like OpenWrt. `tools/` is MIT.
-No vendor firmware or code is included in this repository.
+Everything in this repository is licensed under the GNU General Public
+License, version 2 (see `LICENSE`), and comes with no warranty. The prebuilt
+images are OpenWrt builds; the packages in them keep their own licenses.
+No vendor firmware or code is included.
